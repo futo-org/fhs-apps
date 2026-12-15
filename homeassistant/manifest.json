@@ -17,6 +17,11 @@
       "version": 3,
       "appVersion": "2026.12.1",
       "canSkip": true
+    },
+    {
+      "version": 4,
+      "appVersion": "2026.12.2",
+      "canSkip": true
     }
   ]
 }
