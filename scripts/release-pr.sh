@@ -61,6 +61,10 @@ if [[ -z $apps || $apps == *" "* ]]; then
 fi
 
 app=$apps
+if ! BASE_REF="$base" scripts/check-upstream.sh "$app" > "$errors" 2>&1; then
+  refuse "$app: check the Upstream Compose job and resolve its findings before releasing"
+fi
+
 if ! output=$(printf '\n' | env -u APP_VERSION CAN_SKIP="$can_skip" BASE_REF="$base" scripts/release.sh "$app" 2> "$errors"); then
   if grep -qxF "$app: no answer; run it in a terminal or set APP_VERSION and CAN_SKIP" "$errors"; then
     refuse "$app: no appVersion guess; release it locally: mise run release $app"
