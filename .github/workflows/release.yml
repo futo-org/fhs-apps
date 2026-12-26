@@ -34,7 +34,7 @@ jobs:
       - name: Use the release tooling of the base branch
         env:
           TRUSTED_SHA: ${{ github.sha }}
-        run: git checkout "$TRUSTED_SHA" -- scripts .github/actions
+        run: git checkout "$TRUSTED_SHA" -- scripts .github/actions .github/upstreams.json
       - uses: ./.github/actions/compose
       - id: release
         name: Release the changed app

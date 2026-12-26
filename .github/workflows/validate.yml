@@ -14,13 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
+      compose: ${{ steps.diff.outputs.compose }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: diff
-        name: Check whether the PR changes only docs
+        name: Check for docs only changes and app Compose changes
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: origin/${{ github.base_ref }}
@@ -28,6 +29,9 @@ jobs:
           if git diff --quiet "$BASE_REF...HEAD" -- . ':(exclude)docs' ':(exclude)README.md' ':(exclude)CONTEXT.md' \
             ':(exclude).kritika.yaml' ':(exclude).github/pull_request_template.md'; then
             echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --quiet --no-renames "$BASE_REF...HEAD" -- '*/latest/docker-compose.yml' ':(exclude)_*'; then
+            echo "compose=true" >> "$GITHUB_OUTPUT"
           fi
 
   lint:
@@ -72,9 +76,30 @@ jobs:
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: mise run validate
 
+  upstream:
+    name: Upstream Compose
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/compose
+      - name: Compare upstream changes with the proposed package
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          echo 'Review migration steps separately, even if Compose is unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/check-upstream.sh 2>&1 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+
   validate:
     if: always()
-    needs: [changes, lint, test, store]
+    needs: [changes, lint, test, store, upstream]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every check passed or was skipped

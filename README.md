@@ -48,6 +48,35 @@ scripts/                  # bash tooling, run with `mise run <task>`
   app that can get stuck, so the user isn't kept waiting for a start that won't finish.
 * Merged releases and folders never change; to fix a release, add a new one.
 
+## Reviewing upstream Compose changes
+
+Before releasing an image update, run `mise run check-upstream immich` with the app id
+you changed. Omit the id to check all changed apps. The command compares the image tags
+in the working copy with those at the branch point (`BASE_REF` defaults to `origin/master`).
+The PR's **Upstream Compose** job and the release boxes run the same check.
+To inspect a fetched branch without switching to it, run
+`HEAD_REF=origin/renovate/immich mise run check-upstream immich`.
+
+For each change in upstream's Compose or example environment files, the report shows the
+previous value, the new value and what FHS ships. Existing differences stay out of the report.
+
+* `applied` means the working copy already carries the change.
+* `review` means you need to adapt the working copy or explain why FHS differs. Run the
+  check again after editing. Copy the JSON it prints to `.github/upstream-reviews/<app>.json`,
+  fill in each remaining `reason` and commit it with the update.
+* `accepted` means the record explains that difference for these image tags and values.
+
+Read the release notes even when Compose is unchanged. An upstream database image for
+a fresh install may need a different image to upgrade an existing database.
+
+[The source registry](.github/upstreams.json) lists the services that share the app's tag,
+the upstream file and any environment examples. Register new apps there. Immich uses
+release assets. Paperless and Vaultwarden use Git tags. Nextcloud uses the source commit
+from its Linux amd64 image manifest, read with Docker Buildx. Home Assistant and Jellyfin
+publish installation examples separately. When those examples change, commit the printed
+record even if every change is applied. Its revision becomes the next comparison point.
+If a source is unavailable, retry the check or fix the registry before releasing.
+
 ## Settings (`settings.json`)
 
 Only deployment choices that change the compose belong here (a folder to mount, hardware
@@ -123,7 +152,7 @@ image ships, since the merge rules are compose's.
 ```
 scripts/
   validate-store.sh, generate-compose.sh, new-app.sh, release.sh, release-pr.sh, ci-run.sh,
-  pack-store.sh, publish-store.sh, check-images.sh                            commands
+  pack-store.sh, publish-store.sh, check-images.sh, check-upstream.sh         commands
   *.test.sh                                                                   their tests
 ```
 

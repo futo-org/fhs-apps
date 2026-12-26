@@ -41,6 +41,10 @@ run = "bash scripts/publish-store.sh"
 description = "Check every image of every published release resolves and has each VOLUME mounted (needs docker, reads registries)"
 run = "bash scripts/check-images.sh"
 
+[tasks.check-upstream]
+description = "Compare upstream Compose changes with the proposed app update. Optionally pass an app id. BASE_REF defaults to origin/master."
+run = "bash scripts/check-upstream.sh"
+
 [tasks.lint]
 description = "Lint the tooling (shfmt format check + shellcheck)"
 run = ["shfmt -d scripts", "shellcheck -x -P SCRIPTDIR scripts/*.sh"]

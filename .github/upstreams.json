@@ -1,0 +1,47 @@
+{
+  "immich": {
+    "services": ["immich-server", "immich-machine-learning"],
+    "repo": "immich-app/immich",
+    "source": "release",
+    "file": "docker-compose.yml",
+    "versionVariable": "example.env.IMMICH_VERSION",
+    "env": ["example.env"]
+  },
+  "homeassistant": {
+    "services": ["homeassistant"],
+    "repo": "home-assistant/home-assistant.io",
+    "source": "docs",
+    "baseline": "2ad5a1f64281ca5a6d184c2b636be900780072e1",
+    "file": "source/_includes/installation/container/compose.md"
+  },
+  "paperless-ngx": {
+    "services": ["webserver"],
+    "repo": "paperless-ngx/paperless-ngx",
+    "source": "tag",
+    "prefix": "v",
+    "file": "docker/compose/docker-compose.sqlite.yml",
+    "env": ["docker/compose/docker-compose.env", "docker/compose/.env"]
+  },
+  "jellyfin": {
+    "services": ["jellyfin"],
+    "repo": "jellyfin/jellyfin.org",
+    "source": "docs",
+    "baseline": "fe417075d087d25215f7db45e0e1d2177ae741ae",
+    "file": "docs/general/installation/_container-docker-compose.md"
+  },
+  "vaultwarden": {
+    "services": ["vaultwarden"],
+    "repo": "dani-garcia/vaultwarden",
+    "source": "tag",
+    "file": "README.md",
+    "heading": "### Docker Compose"
+  },
+  "nextcloud": {
+    "services": ["app", "cron"],
+    "repo": "nextcloud/docker",
+    "source": "image",
+    "image": "docker.io/library/nextcloud",
+    "file": ".examples/docker-compose/insecure/postgres/apache/compose.yaml",
+    "env": [".examples/docker-compose/insecure/postgres/apache/db.env"]
+  }
+}

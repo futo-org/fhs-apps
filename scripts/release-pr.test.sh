@@ -6,6 +6,17 @@ source "$(dirname "$0")/testing.sh"
 
 unset APP_VERSION CAN_SKIP
 
+mkdir -p "$test_root/bin"
+cat > "$test_root/bin/curl" << 'EOF'
+#!/usr/bin/env bash
+case ${!#} in
+  https://raw.githubusercontent.com/example/whoami/v1.*/compose.yml) echo 'services: {whoami: {image: example/whoami}}' ;;
+  *) exit 99 ;;
+esac
+EOF
+chmod +x "$test_root/bin/curl"
+export PATH="$test_root/bin:$PATH"
+
 block() {
   printf '<!-- release -->\n* [%s] Release, can skip\n* [%s] Release, required stop\n<!-- /release -->\n' "$1" "$2"
 }
@@ -21,6 +32,8 @@ set_image() {
 branch_store() {
   local store
   store=$(new_store)
+  mkdir "$store/.github"
+  echo '{"whoami":{"repo":"example/whoami","source":"tag","services":["whoami"],"file":"compose.yml"}}' > "$store/.github/upstreams.json"
   write_release "$store/whoami/latest" "${1:-v1.10.1}" false
   release "$store"
   commit "$store" "release 1"
