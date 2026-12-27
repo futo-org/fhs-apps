@@ -11,8 +11,15 @@ failed=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+  : > "$UPSTREAM_REPORT"
+fi
+
 fail() {
   echo "error: $app: $*" >&2
+  if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+    jq -cn --arg app "$app" --arg error "$*" '{app: $app, error: $error}' >> "$UPSTREAM_REPORT"
+  fi
   exit 1
 }
 
@@ -156,6 +163,10 @@ check_app() {
   if jq -e .pending "$work/report" > /dev/null; then
     echo "Apply outstanding changes in $path. Record the reviewed revision and any exceptions in $review"
     jq .record "$work/report"
+    if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+      jq -c --arg app "$app" '.record + {app: $app} | .changes |= with_entries(select(.value.reason == ""))' \
+        "$work/report" >> "$UPSTREAM_REPORT"
+    fi
     failed=1
   fi
 }

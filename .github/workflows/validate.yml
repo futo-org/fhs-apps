@@ -91,11 +91,18 @@ jobs:
       - name: Compare upstream changes with the proposed package
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha }}
+          UPSTREAM_REPORT: ${{ runner.temp }}/report.jsonl
         shell: bash
         run: |
           echo 'Review migration steps separately, even if Compose is unchanged.' >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           bash scripts/check-upstream.sh 2>&1 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: upstream-compose-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report.jsonl
+          retention-days: 1
 
   validate:
     if: always()
