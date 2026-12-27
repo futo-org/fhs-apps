@@ -165,7 +165,7 @@ check_app() {
     echo "Apply outstanding changes in $path. Record the reviewed revision and any exceptions in $review"
     jq .record "$work/report"
     if [[ -n ${UPSTREAM_REPORT:-} ]]; then
-      jq -c --arg app "$app" '.record + {app: $app} | .changes |= with_entries(select(.value.reason == ""))' \
+      jq -c --arg app "$app" '.record + {app: $app, examples} | .changes |= with_entries(select(.value.reason == ""))' \
         "$work/report" >> "$UPSTREAM_REPORT"
     fi
     failed=1

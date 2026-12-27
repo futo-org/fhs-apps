@@ -32,7 +32,7 @@ echo '[{"number":51,"head":{"sha":"abcdef1234","ref":"renovate/immich","repo":{"
 echo '{"jobs":[{"id":456,"name":"Upstream Compose","conclusion":"failure"}]}' > "jobs"
 echo '[{"id":3,"user":{"login":"someone"},"body":"<!-- fhs:upstream-compose 123 1 -->"},{"id":4,"user":{"login":"github-actions[bot]"},"body":"Released"}]' > comments
 cat > report << 'JSON'
-{"app":"immich","from":"v3.4.2","to":"v4.0.0","changes":{"database.image":{"before":"postgres:14","after":"postgres:19","fhs":"postgres:14"},"server.volumes./cache":{"before":{"absent":true},"after":{"source":"./cache","type":"bind"},"fhs":{"absent":true}}}}
+{"app":"immich","from":"v3.4.2","to":"v4.0.0","changes":{"database.image":{"before":"postgres:14","after":"postgres:19","fhs":"postgres:14"},"server.volumes./cache":{"before":{"absent":true},"after":{"source":"./cache","type":"bind"},"fhs":{"absent":true}},"ml.environment.MODEL_REVISION":{"before":"v2","after":{"absent":true},"fhs":"v2"},"redis.image":{"before":"valkey:9@sha256:aaaa","after":"valkey:9@sha256:bbbb","fhs":"valkey:9@sha256:cccc"}}}
 {"app":"second","error":"cannot fetch compose.yml at v2"}
 JSON
 
@@ -46,17 +46,36 @@ post() {
 post "a fork failure creates a comment without touching other comments" 'POST repos/example/apps/issues/51/comments'
 assert_equal "the comment identifies the commit" "$(grep -Fc 'abcdef1' body)" 1
 assert_equal "the PR shows the actual upstream and packaged values" "$(grep -F 'database.image' body)" $'| `database.image` | `postgres:14` | `postgres:19` | `postgres:14` |'
+assert_equal "the author sees the four actions before opening the full comparison" \
+  "$(sed '/^<details>/,$d' body | grep '^\* ')" \
+  $'* Verify the upgrade path for `database` before changing its image from `postgres:14` to `postgres:19`.\n* Remove `MODEL_REVISION` from `ml`.\n* Update the `valkey:9` digest for `redis` from `sha256:cccc` to `sha256:bbbb`.\n* Add a mount at `/cache` to `server`.'
+assert_equal "a manual migration review is separate from the automated check" "$(grep -Fc 'CI does not verify migrations' body)" 1
+assert_equal "a deliberate difference needs a recorded reason" "$(grep -Fc $'fill in each `reason`' body)" 1
 assert_equal "the comment names a missing mount" "$(grep -Fc 'server.volumes./cache' body)" 1
 assert_equal "the missing mount shows what to add" "$(grep -Fc './cache' body)" 1
 assert_equal "the comment links directly to the failed job" "$(grep -Fc 'https://github.com/example/apps/actions/runs/123/job/456' body)" 1
 assert_equal "the comment tells the author how to check a fix" "$(grep -Fc 'mise run check-upstream immich' body)" 1
 assert_equal "a second app can report a fetch error" "$(grep -Fc 'cannot fetch compose.yml at v2' body)" 1
+assert_equal "the author can retry the failing app" "$(grep -Fc 'mise run check-upstream second' body)" 1
 assert_equal "the comment shows the review record path" "$(grep -Fc '.github/upstream-reviews/immich.json' body)" 1
 
 jq -n --rawfile body body '[{id:17,user:{login:"github-actions[bot]"},body:$body}]' >> comments
 echo '{"app":"immich","from":"v3","to":"v4","changes":{},"revision":"abcd1234"}' > report
 post "reruns update the bot comment even on another page" 'PATCH repos/example/apps/issues/comments/17'
 assert_equal "a docs change asks to record the reviewed revision" "$(grep -Fc 'abcd1234' body)" 1
+assert_equal "a revision alone needs no Compose edits" "$(grep -Fc 'docker-compose.yml' body || true)" 0
+cat > report << 'JSON'
+{"app":"whoami","from":"v1","to":"v2","examples":["example.env.TZ"],"changes":{"example.env.TZ":{"before":"UTC","after":"CET","fhs":{"absent":true}},"app.restart":{"before":"always","after":"unless-stopped","fhs":{"absent":true}},"app.labels":{"before":["a"],"after":{"absent":true},"fhs":["b"]},"app.ports":{"before":[80],"after":[81],"fhs":[82]}}}
+JSON
+post "example settings and other Compose fields get distinct instructions" 'PATCH repos/example/apps/issues/comments/17'
+assert_equal "the author can distinguish a review from an edit" "$(grep '^\* ' body)" \
+  $'* Remove `app.labels`.\n* Update `app.ports` to `[81]`.\n* Add `app.restart` with value `unless-stopped`.\n* Explain how FHS handles the change to `example.env.TZ` in the review record.'
+cat > report << 'JSON'
+{"app":"whoami","from":"v1","to":"v2","changes":{"app.volumes./old":{"before":{"source":"./old"},"after":{"absent":true},"fhs":{"source":"old"}},"app.volumes./data":{"before":{"absent":true},"after":{"source":"./data"},"fhs":{"source":"existing"}},"app.environment.image":{"before":"a","after":"b","fhs":"c"}}}
+JSON
+post "the requested edits reflect what FHS has already applied" 'PATCH repos/example/apps/issues/comments/17'
+assert_equal "an existing mount needs an update and an environment variable named image remains a setting" \
+  "$(grep '^\* ' body)" $'* Set `image` to `b` in `app`.\n* Update the mount at `/data` in `app`.\n* Remove the mount at `/old` from `app`.'
 printf '%s\n' '{"app":"immich","error":"bad `\n@team <img src=x> | details"}' > report
 post "untrusted text stays inside the comment" 'PATCH repos/example/apps/issues/comments/17'
 assert_equal "untrusted data cannot insert a tag or a new line" "$(grep -Ec '<img|^@team' body || true)" 0

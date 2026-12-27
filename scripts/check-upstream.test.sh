@@ -112,8 +112,9 @@ assert_equal "carried changes need no explanation" "$(grep -Fc 'applied database
 assert_equal "a partial fix and reasons for the rest pass" "$status" 0
 
 echo 'TZ=CET' > "$WEB/v1.11.0/example.env"
-run scripts/check-upstream.sh
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
 assert_equal "changed environment defaults require review" "$status $(grep -Fc 'review example.env.TZ ' <<< "$output")" '1 1'
+assert_equal "the report distinguishes example settings from Compose fields" "$(jq -c .examples "$report")" '["example.env.TZ"]'
 edit_json .github/upstreams.json '.whoami.versionVariable = "example.env.VERSION"'
 echo 'VERSION=v1.11' >> "$WEB/v1.11.0/example.env"
 run scripts/check-upstream.sh
