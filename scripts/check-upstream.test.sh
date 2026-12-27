@@ -128,6 +128,26 @@ assert_equal "unavailable environment file fails closed" "$status" 1
 assert_equal "a fetch failure names the missing file in the report" \
   "$(jq -r '.error' "$report" 2> /dev/null)" "cannot fetch example.env at v1.11.0"
 cp "$WEB/v1.10.1/example.env" "$WEB/v1.11.0/example.env"
+multiple=$(new_store)
+mkdir -p "$multiple/.github/upstream-reviews"
+jq '.second = .whoami' .github/upstreams.json > "$multiple/.github/upstreams.json"
+cp -r "$multiple/whoami" "$multiple/second"
+commit "$multiple" published
+sed -i 's/v1.10.1/v1.11.0/' "$multiple"/{second,whoami}/latest/docker-compose.yml
+echo '{' > "$multiple/.github/upstream-reviews/whoami.json"
+run env BASE_REF=HEAD UPSTREAM_REPORT="$report" "$multiple/scripts/check-upstream.sh"
+assert_equal "a broken review reports the failing app alongside earlier findings" \
+  "$status $(jq -sc '[.[0].app, .[0].changes["database.image"].after, .[1].app, .[1].error]' "$report")" \
+  '1 ["second","example/postgres:19","whoami","cannot compare changes, check .github/upstream-reviews/whoami.json"]'
+echo 'services: [' > "$multiple/whoami/latest/docker-compose.yml"
+run env BASE_REF=HEAD UPSTREAM_REPORT="$report" "$multiple/scripts/check-upstream.sh"
+assert_equal "a broken working copy names the file to fix" \
+  "$status $(jq -sr '.[1].error' "$report")" "1 invalid proposed Compose in whoami/latest/docker-compose.yml"
+echo 'INVALID' > "$WEB/v1.11.0/example.env"
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
+assert_equal "an invalid upstream example names the file and version" \
+  "$status $(jq -r .error "$report")" "1 invalid example.env at v1.11.0"
+cp "$WEB/v1.10.1/example.env" "$WEB/v1.11.0/example.env"
 echo 'services: [' > "$WEB/v1.11.0/compose.yml"
 run scripts/check-upstream.sh
 assert_equal "malformed compose fails closed" "$status" 1
