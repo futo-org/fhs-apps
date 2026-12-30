@@ -74,8 +74,12 @@ tick() {
 tick
 assert_equal "a release box cannot publish an image bump missing upstream changes" "$status $(jq '.releases|length' whoami/manifest.json)" "3 1"
 
-run scripts/check-upstream.sh
+report="$test_root/report.jsonl"
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
 assert_equal "an unreviewed update fails" "$status" 1
+assert_equal "the PR receives the four outstanding changes with both versions" \
+  "$(jq -cr '[.app,.from,.to,(.changes | keys)]' "$report" 2> /dev/null)" \
+  '["whoami","v1.10.1","v1.11.0",["database.image","redis.image","whoami.environment.MODE","whoami.volumes./cache"]]'
 for field in database.image redis.image whoami.environment.MODE whoami.volumes./cache; do
   assert_equal "flags $field" "$(grep -Fc "review $field " <<< "$output")" 1
 done
@@ -95,8 +99,9 @@ assert_equal "replaying an unchanged branch ignores the local update" "$status $
 run env HEAD_REF=missing scripts/check-upstream.sh
 assert_equal "a missing ref cannot pass as unchanged" "$((status != 0))" 1
 edit_json "$review" '.changes["database.image"].reason = " "'
-run scripts/check-upstream.sh
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
 assert_equal "blank reasons do not count" "$status" 1
+assert_equal "the refreshed report drops accepted differences" "$(jq -r '.changes | keys[]' "$report" 2> /dev/null)" database.image
 record_review
 sed -i 's/postgres:14/postgres:15/' whoami/latest/docker-compose.yml
 run scripts/check-upstream.sh
@@ -107,8 +112,9 @@ assert_equal "carried changes need no explanation" "$(grep -Fc 'applied database
 assert_equal "a partial fix and reasons for the rest pass" "$status" 0
 
 echo 'TZ=CET' > "$WEB/v1.11.0/example.env"
-run scripts/check-upstream.sh
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
 assert_equal "changed environment defaults require review" "$status $(grep -Fc 'review example.env.TZ ' <<< "$output")" '1 1'
+assert_equal "the report distinguishes example settings from Compose fields" "$(jq -c .examples "$report")" '["example.env.TZ"]'
 edit_json .github/upstreams.json '.whoami.versionVariable = "example.env.VERSION"'
 echo 'VERSION=v1.11' >> "$WEB/v1.11.0/example.env"
 run scripts/check-upstream.sh
@@ -118,8 +124,30 @@ run scripts/check-upstream.sh
 assert_equal "version matching respects component boundaries" "$(grep -Fc 'review example.env.VERSION ' <<< "$output")" 1
 git restore .github/upstreams.json
 rm "$WEB/v1.11.0/example.env"
-run scripts/check-upstream.sh
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
 assert_equal "unavailable environment file fails closed" "$status" 1
+assert_equal "a fetch failure names the missing file in the report" \
+  "$(jq -r '.error' "$report" 2> /dev/null)" "cannot fetch example.env at v1.11.0"
+cp "$WEB/v1.10.1/example.env" "$WEB/v1.11.0/example.env"
+multiple=$(new_store)
+mkdir -p "$multiple/.github/upstream-reviews"
+jq '.second = .whoami' .github/upstreams.json > "$multiple/.github/upstreams.json"
+cp -r "$multiple/whoami" "$multiple/second"
+commit "$multiple" published
+sed -i 's/v1.10.1/v1.11.0/' "$multiple"/{second,whoami}/latest/docker-compose.yml
+echo '{' > "$multiple/.github/upstream-reviews/whoami.json"
+run env BASE_REF=HEAD UPSTREAM_REPORT="$report" "$multiple/scripts/check-upstream.sh"
+assert_equal "a broken review reports the failing app alongside earlier findings" \
+  "$status $(jq -sc '[.[0].app, .[0].changes["database.image"].after, .[1].app, .[1].error]' "$report")" \
+  '1 ["second","example/postgres:19","whoami","cannot compare changes, check .github/upstream-reviews/whoami.json"]'
+echo 'services: [' > "$multiple/whoami/latest/docker-compose.yml"
+run env BASE_REF=HEAD UPSTREAM_REPORT="$report" "$multiple/scripts/check-upstream.sh"
+assert_equal "a broken working copy names the file to fix" \
+  "$status $(jq -sr '.[1].error' "$report")" "1 invalid proposed Compose in whoami/latest/docker-compose.yml"
+echo 'INVALID' > "$WEB/v1.11.0/example.env"
+run env UPSTREAM_REPORT="$report" scripts/check-upstream.sh
+assert_equal "an invalid upstream example names the file and version" \
+  "$status $(jq -r .error "$report")" "1 invalid example.env at v1.11.0"
 cp "$WEB/v1.10.1/example.env" "$WEB/v1.11.0/example.env"
 echo 'services: [' > "$WEB/v1.11.0/compose.yml"
 run scripts/check-upstream.sh

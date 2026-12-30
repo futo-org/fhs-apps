@@ -57,6 +57,15 @@ The PR's **Upstream Compose** job and the release boxes run the same check.
 To inspect a fetched branch without switching to it, run
 `HEAD_REF=origin/renovate/immich mise run check-upstream immich`.
 
+If **Upstream Compose** fails, CI posts one PR comment with the edits to review and
+the steps to pass the check. Expand **Full comparison** to see the exact values.
+If a comparison fails, the comment names the error and links to the job log.
+Later runs update the same comment.
+
+The check uses fixed rules and fetches upstream files on each run. The same PR can
+get different results if upstream replaces a release asset, moves a tag or updates
+an installation example. Check migration steps separately.
+
 For each change in upstream's Compose or example environment files, the report shows the
 previous value, the new value and what FHS ships. Existing differences stay out of the report.
 

@@ -11,8 +11,15 @@ failed=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+  : > "$UPSTREAM_REPORT"
+fi
+
 fail() {
   echo "error: $app: $*" >&2
+  if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+    jq -cn --arg app "$app" --arg error "$*" '{app: $app, error: $error}' >> "$UPSTREAM_REPORT"
+  fi
   exit 1
 }
 
@@ -96,7 +103,8 @@ upstream() {
       [inputs | sub("\\r$"; "") | select(test("^\\s*(#|$)") | not)
        | if test("^[A-Za-z_][A-Za-z_0-9]*=") then split("=")
          | {key: ($file + "." + .[0]), value: (.[1:] | join("="))}
-         else error("invalid environment example in " + $file) end] | from_entries' < "$dir/env"
+         else error("invalid environment example in " + $file) end] | from_entries' < "$dir/env" \
+      || fail "invalid $env_file at $ref"
   done <<< "$(jq -r '.env[]?' <<< "$source")" > "$dir/examples"
   jq --slurpfile examples "$dir/examples" '.examples = ($examples | add // {})' "$dir/config" > "$dir.json"
 }
@@ -114,17 +122,17 @@ check_app() {
   fi
 
   source=$(jq -ce --arg app "$app" '.[$app]' .github/upstreams.json) || fail "missing upstream source"
-  kind=$(jq -er .source <<< "$source")
-  repo=$(jq -er .repo <<< "$source")
-  file=$(jq -er .file <<< "$source")
-  git show "$base:$path" > "$work/before.yml"
+  kind=$(jq -er .source <<< "$source") || fail "missing source type in .github/upstreams.json"
+  repo=$(jq -er .repo <<< "$source") || fail "missing repository in .github/upstreams.json"
+  file=$(jq -er .file <<< "$source") || fail "missing file in .github/upstreams.json"
+  git show "$base:$path" > "$work/before.yml" || fail "cannot read published $path"
   if [[ -n $head ]]; then
-    git show "$head:$path" > "$work/after.yml"
+    git show "$head:$path" > "$work/after.yml" || fail "cannot read proposed $path"
   else
-    cp "$path" "$work/after.yml"
+    cp "$path" "$work/after.yml" || fail "cannot read proposed $path"
   fi
-  compose "$work/before.yml" > "$work/base.json"
-  compose "$work/after.yml" > "$work/proposal.json"
+  compose "$work/before.yml" > "$work/base.json" || fail "invalid published Compose in $path"
+  compose "$work/after.yml" > "$work/proposal.json" || fail "invalid proposed Compose in $path"
   from=$(tag "$work/base.json") || fail "missing or mixed published image tags"
   to=$(tag "$work/proposal.json") || fail "missing or mixed proposed image tags"
   if [[ $from == "$to" ]]; then
@@ -144,18 +152,22 @@ check_app() {
   if [[ -n $head ]]; then
     if git cat-file -e "$head:$review" 2> /dev/null; then
       record="$work/review.json"
-      git show "$head:$review" > "$record"
+      git show "$head:$review" > "$record" || fail "cannot read $review"
     fi
   elif [[ -f $review ]]; then
     record=$review
   fi
   jq -ne --argjson source "$source" --arg from "$from" --arg to "$to" --arg revision "$pin" --slurpfile review "$record" \
     --slurpfile old "$work/old.json" --slurpfile new "$work/new.json" --slurpfile proposal "$work/proposal.json" \
-    -f scripts/upstream.jq > "$work/report"
+    -f scripts/upstream.jq > "$work/report" || fail "cannot compare changes, check $review"
   jq -r 'if .lines == [] then "No upstream Compose changes" else .lines[] end' "$work/report"
   if jq -e .pending "$work/report" > /dev/null; then
     echo "Apply outstanding changes in $path. Record the reviewed revision and any exceptions in $review"
     jq .record "$work/report"
+    if [[ -n ${UPSTREAM_REPORT:-} ]]; then
+      jq -c --arg app "$app" '.record + {app: $app, examples} | .changes |= with_entries(select(.value.reason == ""))' \
+        "$work/report" >> "$UPSTREAM_REPORT"
+    fi
     failed=1
   fi
 }
