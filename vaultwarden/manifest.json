@@ -12,6 +12,11 @@
       "version": 2,
       "appVersion": "1.37.5",
       "canSkip": true
+    },
+    {
+      "version": 3,
+      "appVersion": "1.38.0",
+      "canSkip": true
     }
   ]
 }
