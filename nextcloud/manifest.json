@@ -22,6 +22,11 @@
       "version": 4,
       "appVersion": "v35.0.3",
       "canSkip": false
+    },
+    {
+      "version": 5,
+      "appVersion": "v35.0.4",
+      "canSkip": true
     }
   ]
 }
